@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>BL Pac-Man</title>
+    <style>
+        body {
+            margin: 0;
+            background: black;
+            color: white;
+            text-align: center;
+            font-family: 'Lucida Grande';
+        }
+
+        canvas {
+            display: block;
+            margin: 20px auto;
+            background: black;
+        }
+
+        /* START SCREEN */
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: url('startscreen.jpg');
+            background-size: contain;
+            background-color: white;
+            background-repeat: no-repeat;
+            background-position: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 10;
+        }
+
+        #startScreen h1 {
+            font-size: 60px;
+            margin-bottom: 30px;
+            text-shadow: 2px 2px 5px black;
+        }
+
+        #startScreen button {
+            font-size: 30px;
+            padding: 15px 40px;
+            background: red;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        #startScreen button:hover {
+            opacity: 0.8;
+        }
+
+        #winScreen {
+            background-color: white;
+        }
+
+        /* RESTART BUTTON */
+        #restartBtn {
+            display: none;
+            font-size: 30px;
+            padding: 10px 20px;
+            background: red;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            position: absolute;
+            left: 50%;
+            top: 70%;
+            transform: translateX(-50%);
+        }
+
+        #restartBtn:hover {
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+
+<!-- START SCREEN -->
+<div id="startScreen">
+    <h1>BL Pac-Man</h1>
+    <button id="startBtn">START GAME</button>
+</div>
+
+<!-- GAME INFO -->
+<p>Score: <span id="score">0</span></p>
+
+<!-- GAME CANVAS -->
+<canvas id="game"></canvas>
+<button id="restartBtn">RESTART</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// ====== AUDIO ======
+const zhenyaKillSound = new Audio("zhenyaKill.mp3");
+const gameOverSound = new Audio("gameover.mp3");
+const winSound = new Audio("win.mp3");
+const winImage = new Image();
+winImage.src = "win.jpg"
+
+// ====== GAME OVER IMAGE ======
+const gameOverImage = new Image();
+gameOverImage.src = "gameover.jpg";
+
+// ====== GAME VARIABLES ======
+const mapTemplate = [
+"##########################",
+"#...O..................#",
+"#.####.####.##.####.####.#",
+"#........................#",
+"#.####.#.########.#.####.#",
+"#......#....##....#......#",
+"######.####.##.####.######",
+"#...................O....#",
+"#.####.######.##.######.##",
+"#....O...................#",
+"##########################"
+];
+
+let map = [...mapTemplate];
+
+const tileSize = 55;
+canvas.width = tileSize * map[0].length;
+canvas.height = tileSize * map.length;
+
+let score = 0;
+let lives = 3;
+let gameOver = false;
+let gameOverPlayed = false;
+let respawnTimer = 0;
+const RESPAWN_DELAY = 30;
+let gameStarted = false;
+let gameWon = false;
+let gameWonPlayed = false;
+let powerMode = false;
+let powerTimer = 0;
+const POWER_DURATION = 7 * 5;
+
+// ====== PAC-MAN ======
+const pacman = { x: 1, y: 1, dx: 0, dy: 0 };
+const pacmanImage = new Image();
+pacmanImage.src = "blpacman.jpg";
+
+// ====== GHOSTS ======
+const ghosts = [
+    { x: 9, y: 4, dx: 1, dy: 0, image: new Image() },
+    { x: 10, y: 4, dx: -1, dy: 0, image: new Image() },
+    { x: 9, y: 5, dx: 0, dy: 1, image: new Image() },
+    { x: 10, y: 5, dx: 0, dy: -1, image: new Image() }
+];
+ghosts[0].image.src = "Zhenya.jpg";
+ghosts[1].image.src = "baddie.jpg";
+ghosts[2].image.src = "creppyguy.jpg";
+ghosts[3].image.src = "ramen.jpg";
+
+// ====== DRAW FUNCTIONS ======
+function drawMap() {
+    for (let y = 0; y < map.length; y++) {
+        for (let x = 0; x < map[y].length; x++) {
+            if (map[y][x] === "#") {
+                ctx.fillStyle = "blue";
+                ctx.fillRect(x*tileSize, y*tileSize, tileSize, tileSize);
+            } else if (map[y][x] === ".") {
+                ctx.fillStyle = "white";
+                ctx.beginPath();
+                ctx.arc(x*tileSize + tileSize/2, y*tileSize + tileSize/2, 5, 0, Math.PI*2);
+                ctx.fill();
+            } else if (map[y][x] === "O") {
+                   ctx.fillStyle = "purple";
+                   ctx.beginPath();
+                   ctx.arc(
+                       x * tileSize + tileSize / 2,
+                       y * tileSize + tileSize / 2,
+                       10,
+                        0,
+                       Math.PI * 2
+                   );
+                  ctx.fill();
+            } 
+        }
+    }
+}
+
+function drawPacman() {
+    if (respawnTimer > 0 && respawnTimer % 6 < 3) return;
+    ctx.drawImage(pacmanImage, pacman.x*tileSize, pacman.y*tileSize, tileSize, tileSize);
+}
+
+function drawGhosts() {
+    ghosts.forEach(g => ctx.drawImage(g.image, g.x*tileSize, g.y*tileSize, tileSize, tileSize));
+}
+
+function drawLives() {
+    ctx.fillStyle = "red";
+    ctx.font = "30px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("Lives: " + "❤️".repeat(lives), 10, 35);
+}
+
+// ====== CONTROLS ======
+document.addEventListener("keydown", e => {
+    if (!gameStarted) return;
+    switch(e.key){
+        case "ArrowUp": pacman.dx=0; pacman.dy=-1; break;
+        case "ArrowDown": pacman.dx=0; pacman.dy=1; break;
+        case "ArrowLeft": pacman.dx=-1; pacman.dy=0; break;
+        case "ArrowRight": pacman.dx=1; pacman.dy=0; break;
+    }
+});
+
+// ====== UPDATE PAC-MAN ======
+function updatePacman() {
+    const nx = pacman.x + pacman.dx;
+    const ny = pacman.y + pacman.dy;
+
+    if (map[ny][nx] !== "#") {
+        pacman.x = nx;
+        pacman.y = ny;
+
+        // Normal pellet
+        if (map[ny][nx] === ".") {
+            map[ny] = map[ny].substring(0, nx) + " " + map[ny].substring(nx + 1);
+            score++;
+            document.getElementById("score").textContent = score;
+
+            if (score === 103) {
+                gameWon = true;
+            }
+        }
+
+        // Power pellet
+        else if (map[ny][nx] === "O") {
+            map[ny] = map[ny].substring(0, nx) + " " + map[ny].substring(nx + 1);
+            powerMode = true;
+            powerTimer = POWER_DURATION;
+        }
+    }
+}
+  
+
+
+// ====== LOSE LIFE ======
+function loseLife(killerGhost=null){
+    if (killerGhost === ghosts[0]) zhenyaKillSound.play();
+    lives--;
+    respawnTimer = RESPAWN_DELAY;
+    pacman.x=1; pacman.y=1; pacman.dx=0; pacman.dy=0;
+    if(lives <= 0) gameOver=true;
+}
+
+// ====== UPDATE GHOSTS ======
+function updateGhosts() {
+    ghosts.forEach(g => {
+        let attempts = 0;
+
+        while (attempts < 10) {
+            const nx = g.x + g.dx;
+            const ny = g.y + g.dy;
+
+            if (
+                ny >= 0 &&
+                ny < map.length &&
+                nx >= 0 &&
+                nx < map[0].length &&
+                map[ny][nx] !== "#"
+            ) {
+                g.x = nx;
+                g.y = ny;
+                break;
+            } else {
+                const dirs = [
+                    { dx: 1, dy: 0 },
+                    { dx: -1, dy: 0 },
+                    { dx: 0, dy: 1 },
+                    { dx: 0, dy: -1 }
+                ];
+                const d = dirs[Math.floor(Math.random() * dirs.length)];
+                g.dx = d.dx;
+                g.dy = d.dy;
+            }
+            attempts++;
+        }
+
+        // Collision
+        if (g.x === pacman.x && g.y === pacman.y && respawnTimer === 0) {
+            if (powerMode) {
+                g.x = 9;
+                g.y = 4;
+                score += 10;
+                document.getElementById("score").textContent = score;
+            } else {
+                loseLife(g);
+            }
+        }
+    });
+}
+
+
+// ====== GAME LOOP ======
+function gameLoop(){
+    if(!gameStarted) return;
+    if(respawnTimer>0) respawnTimer--;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    if(!gameOver && !gameWon){
+        drawMap(); drawPacman(); drawGhosts(); drawLives();
+        updatePacman(); updateGhosts();
+        document.getElementById("restartBtn").style.display="none";
+    }
+    else if(gameOver){
+        if (powerMode){
+            powerTimer--;
+            if(powerTimer <= 0) {
+                powerMode = false;
+            }
+        }
+        if(!gameOverPlayed){ gameOverSound.play(); gameOverPlayed=true; }
+        ctx.drawImage(gameOverImage,0,0,canvas.width,canvas.height);
+        ctx.fillStyle="red";
+        ctx.font="80px Arial";
+        ctx.textAlign="center";
+        ctx.fillText("GAME OVER",canvas.width/2,canvas.height/2);
+        document.getElementById("restartBtn").style.display="block";
+    }
+    else if(gameWon){                
+        if(!gameWonPlayed){ winSound.play(); gameWonPlayed=true; }
+        ctx.drawImage(winImage, 0, 0, canvas.width, canvas.height);
+        ctx.fillStyle="white";
+        ctx.font="80px Arial"; ctx.textAlign="center";
+        ctx.fillText("YOU WIN!", canvas.width/2, canvas.height/2);
+        document.getElementById("restartBtn").style.display="block";
+    } 
+}
+
+// ====== RESTART ======
+function restartGame(){
+    score=0; lives=3; gameOver=false; gameOverPlayed=false; respawnTimer=0;
+    pacman.x=1; pacman.y=1; pacman.dx=0; pacman.dy=0;
+    ghosts[0].x=9; ghosts[0].y=4;
+    ghosts[1].x=10; ghosts[1].y=4;
+    ghosts[2].x=9; ghosts[2].y=5;
+    ghosts[3].x=10; ghosts[3].y=5;
+    map=[...mapTemplate];
+    document.getElementById("score").textContent=score;
+
+    gameWon=false;
+    gameWonPlayed=false;
+
+    document.getElementById("restartBtn").style.display="none";
+}
+
+// ====== BUTTON EVENTS ======
+document.getElementById("restartBtn").addEventListener("click",restartGame);
+document.getElementById("startBtn").addEventListener("click",()=>{
+    document.getElementById("startScreen").style.display="none";
+    gameStarted=true;
+});
+
+// ====== START GAME LOOP ======
+setInterval(gameLoop,180);
+</script>
+</body>
+</html>
